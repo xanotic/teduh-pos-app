@@ -10,11 +10,33 @@ export default async function MenuPage() {
 
   const [{ data }, { data: shelfLife }, { data: vendors }] = await Promise.all([
     supabase.from("menu_items").select("*").eq("business_id", businessId).order("name"),
-    supabase.from("shelf_life").select("item, qty, expires_at").eq("business_id", businessId),
+    supabase
+      .from("shelf_life")
+      .select("item, qty, expires_at, delivery_date")
+      .eq("business_id", businessId),
     supabase.from("vendors").select("*").eq("business_id", businessId).order("name"),
   ]);
 
   const liveItems = withLiveStock((data ?? []) as MenuItem[], shelfLife ?? []);
 
-  return <MenuClient items={liveItems} vendors={(vendors ?? []) as Vendor[]} />;
+  // So the Menu tab's "Reset to 0" can show exactly which batches it's about
+  // to wipe before staff confirm — see MenuRow in MenuClient.tsx. Keyed by
+  // lowercased item name to match how shelf_life rows are matched elsewhere
+  // (adjust_menu_stock, withLiveStock, etc. are all name-based, not FK-based).
+  const batchesByItem: Record<
+    string,
+    { qty: number; expires_at: string; delivery_date: string | null }[]
+  > = {};
+  for (const b of shelfLife ?? []) {
+    const key = (b.item as string).trim().toLowerCase();
+    (batchesByItem[key] ??= []).push({
+      qty: b.qty as number,
+      expires_at: b.expires_at as string,
+      delivery_date: b.delivery_date as string | null,
+    });
+  }
+
+  return (
+    <MenuClient items={liveItems} vendors={(vendors ?? []) as Vendor[]} batchesByItem={batchesByItem} />
+  );
 }

@@ -5,9 +5,19 @@ import type { MenuItem, PaymentType, ReturnEntry, ShelfLifeEntry, Vendor } from 
 import { fmt } from "@/lib/format";
 import { addShelfLifeEntry, deleteShelfLifeEntry, updateShelfLifeEntry } from "./actions";
 
+// Malaysia is UTC+8 with no DST — same explicit-offset approach used across
+// business.ts/stock.ts/analytics/consignment/sales.ts. Using the device's own
+// clock/timezone here could disagree with what the server actually enforces
+// (e.g. a tablet set to the wrong timezone would show something as "soon" or
+// "expired" a day off from when the sweep in business.ts really acts on it).
+const MY_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+function todayInMalaysia(): string {
+  return new Date(Date.now() + MY_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 function daysLeft(dateStr: string) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = new Date(todayInMalaysia() + "T00:00:00");
   const exp = new Date(dateStr + "T00:00:00");
   return Math.round((exp.getTime() - today.getTime()) / 86400000);
 }
@@ -19,8 +29,7 @@ function status(days: number): "expired" | "soon" | "ok" {
 }
 
 function todayLocal() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return todayInMalaysia();
 }
 
 function fmtDate(dateStr: string) {

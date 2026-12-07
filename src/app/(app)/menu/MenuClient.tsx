@@ -13,7 +13,24 @@ const SUPPLY_LABEL: Record<PaymentType, string> = {
   upfront: "Upfront",
 };
 
-export function MenuClient({ items, vendors = [] }: { items: MenuItem[]; vendors?: Vendor[] }) {
+const NEW_ITEM_WINDOW_DAYS = 7;
+
+function isNewItem(item: MenuItem): boolean {
+  const ageMs = Date.now() - new Date(item.created_at).getTime();
+  return ageMs <= NEW_ITEM_WINDOW_DAYS * 86400000;
+}
+
+type ShelfLifeBatch = { qty: number; expires_at: string; delivery_date: string | null };
+
+export function MenuClient({
+  items,
+  vendors = [],
+  batchesByItem = {},
+}: {
+  items: MenuItem[];
+  vendors?: Vendor[];
+  batchesByItem?: Record<string, ShelfLifeBatch[]>;
+}) {
   const [pending, startTransition] = useTransition();
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
@@ -27,6 +44,8 @@ export function MenuClient({ items, vendors = [] }: { items: MenuItem[]; vendors
   const [importResult, setImportResult] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [vendorFilter, setVendorFilter] = useState("all");
+  const [newOnly, setNewOnly] = useState(false);
+  const newCount = items.filter(isNewItem).length;
   const [resetPending, startResetTransition] = useTransition();
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetMsg, setResetMsg] = useState<string | null>(null);
@@ -39,7 +58,8 @@ export function MenuClient({ items, vendors = [] }: { items: MenuItem[]; vendors
     const matchSearch = !q || it.name.toLowerCase().includes(q) || itVendorName.toLowerCase().includes(q);
     const matchVendor =
       vendorFilter === "all" || (vendorFilter === "none" ? !it.vendor_id : it.vendor_id === vendorFilter);
-    return matchSearch && matchVendor;
+    const matchNew = !newOnly || isNewItem(it);
+    return matchSearch && matchVendor && matchNew;
   });
 
   const byVendor = filtered.reduce<Record<string, MenuItem[]>>((acc, it) => {
@@ -206,12 +226,26 @@ export function MenuClient({ items, vendors = [] }: { items: MenuItem[]; vendors
         who supplies an item and how it&apos;s paid for.
       </p>
 
-      <input
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search item or vendor…"
-        className="input mb-3"
-      />
+      <div className="mb-3 flex items-center gap-2">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search item or vendor…"
+          className="input flex-1"
+        />
+        {newCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setNewOnly((v) => !v)}
+            title={`${newCount} item${newCount === 1 ? "" : "s"} added in the last ${NEW_ITEM_WINDOW_DAYS} days — use this to catch up your announcement group`}
+            className={`flex-none rounded-full px-2.5 py-1 text-xs font-bold ${
+              newOnly ? "bg-accent text-white" : "bg-surface-alt text-ink-muted"
+            }`}
+          >
+            🆕 New ({newCount})
+          </button>
+        )}
+      </div>
 
       {vendors.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-1.5">
@@ -257,6 +291,7 @@ export function MenuClient({ items, vendors = [] }: { items: MenuItem[]; vendors
                 key={it.id}
                 item={it}
                 vendors={vendors}
+                batches={batchesByItem[it.name.trim().toLowerCase()] ?? []}
                 confirming={confirmId === it.id}
                 onDeleteClick={() =>
                   confirmId === it.id
@@ -319,11 +354,13 @@ export function MenuClient({ items, vendors = [] }: { items: MenuItem[]; vendors
 function MenuRow({
   item,
   vendors,
+  batches,
   confirming,
   onDeleteClick,
 }: {
   item: MenuItem;
   vendors: Vendor[];
+  batches: ShelfLifeBatch[];
   confirming: boolean;
   onDeleteClick: () => void;
 }) {
@@ -332,6 +369,17 @@ function MenuRow({
   const [resetPending, startResetTransition] = useTransition();
   const [confirmZero, setConfirmZero] = useState(false);
   const [showQr, setShowQr] = useState(false);
+
+  // Mirrors the server's own filter in resetItemBatches (shelf-life/actions.ts)
+  // — only batches that haven't expired yet get wiped by "Reset to 0"; an
+  // already-expired batch is left for the automatic sweep. Shown here so
+  // staff can see exactly what they're about to delete, since a newer,
+  // still-good batch (e.g. next week's delivery) shares the same item name
+  // and would otherwise be wiped silently along with the one they meant to clear.
+  const todayMY = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const batchesToWipe = batches.filter((b) => b.expires_at >= todayMY);
+  const fmtBatchDate = (d: string) =>
+    new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
   function save(patch: Parameters<typeof updateMenuItem>[1], revert: () => void) {
     setError(null);
@@ -364,6 +412,14 @@ function MenuRow({
   return (
     <div className="rounded-xl border border-border bg-surface px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
+        {isNewItem(item) && (
+          <span
+            title="Added in the last 7 days"
+            className="flex-none rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-white"
+          >
+            NEW
+          </span>
+        )}
         <input
           type="text"
           defaultValue={item.name}
@@ -427,6 +483,22 @@ function MenuRow({
           >
             {resetPending ? "…" : confirmZero ? "Confirm reset to 0" : "Reset to 0"}
           </button>
+        )}
+        {confirmZero && batchesToWipe.length > 0 && (
+          <div className="w-full rounded-md border border-danger bg-danger-soft px-2 py-1.5 text-[11px] text-danger">
+            <p className="font-bold">
+              This will delete {batchesToWipe.length} batch{batchesToWipe.length === 1 ? "" : "es"} —
+              including ones not expiring soon:
+            </p>
+            <ul className="mt-0.5 list-disc pl-4">
+              {batchesToWipe.map((b, i) => (
+                <li key={i}>
+                  {b.qty}× delivered {b.delivery_date ? fmtBatchDate(b.delivery_date) : "unknown date"} —
+                  expires {fmtBatchDate(b.expires_at)}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {item.payment_type == null && (
           <input
