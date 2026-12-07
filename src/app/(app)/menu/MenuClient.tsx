@@ -20,7 +20,12 @@ function isNewItem(item: MenuItem): boolean {
   return ageMs <= NEW_ITEM_WINDOW_DAYS * 86400000;
 }
 
-type ShelfLifeBatch = { qty: number; expires_at: string; delivery_date: string | null };
+type ShelfLifeBatch = {
+  qty: number;
+  expires_at: string;
+  delivery_date: string | null;
+  payment_type: string | null;
+};
 
 export function MenuClient({
   items,
@@ -493,11 +498,18 @@ function MenuRow({
             <ul className="mt-0.5 list-disc pl-4">
               {batchesToWipe.map((b, i) => (
                 <li key={i}>
-                  {b.qty}× delivered {b.delivery_date ? fmtBatchDate(b.delivery_date) : "unknown date"} —
+                  {b.qty}× {b.payment_type === "consignment" ? "Consignment" : b.payment_type === "upfront" ? "Upfront" : "untracked"},
+                  {" "}delivered {b.delivery_date ? fmtBatchDate(b.delivery_date) : "unknown date"} —
                   expires {fmtBatchDate(b.expires_at)}
                 </li>
               ))}
             </ul>
+            {new Set(batchesToWipe.map((b) => b.payment_type)).size > 1 && (
+              <p className="mt-1 font-bold">
+                ⚠ Mixes Consignment and Upfront batches — Upfront stock is already-paid cash, make sure
+                it&apos;s actually spoiled before confirming.
+              </p>
+            )}
           </div>
         )}
         {item.payment_type == null && (
