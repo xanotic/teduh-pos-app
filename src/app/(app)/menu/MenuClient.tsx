@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import JsBarcode from "jsbarcode";
 import type { MenuItem, PaymentType, Vendor } from "@/lib/types";
 import { addMenuItem, deleteMenuItem, resetAllStock, updateMenuItem } from "./actions";
@@ -472,12 +471,12 @@ function MenuRow({
             {item.stock ?? 0} 🔗
           </span>
         ) : null}
-        {item.payment_type != null && (item.stock ?? 0) > 0 && batchesToWipe.length <= 1 && (
+        {item.payment_type != null && (item.stock ?? 0) > 0 && (
           <button
             type="button"
             disabled={resetPending}
             onClick={handleZero}
-            title="Wipes this item's current Shelf Life batch — use for wastage/breakage, not a normal sale"
+            title="Wipes all current Shelf Life batches for this item — use for wastage/breakage, not a normal sale"
             className={`flex-none rounded-md px-2 py-1 text-[11px] font-bold disabled:opacity-50 ${
               confirmZero ? "bg-danger text-white" : "bg-surface-alt text-danger"
             }`}
@@ -485,21 +484,20 @@ function MenuRow({
             {resetPending ? "…" : confirmZero ? "Confirm reset to 0" : "Reset to 0"}
           </button>
         )}
-        {confirmZero && batchesToWipe.length === 1 && (
+        {confirmZero && batchesToWipe.length > 0 && (
           <div className="w-full rounded-md border border-danger bg-danger-soft px-2 py-1.5 text-[11px] text-danger">
-            This will delete {batchesToWipe[0].qty}× delivered{" "}
-            {batchesToWipe[0].delivery_date ? fmtBatchDate(batchesToWipe[0].delivery_date) : "unknown date"} —
-            expires {fmtBatchDate(batchesToWipe[0].expires_at)}.
-          </div>
-        )}
-        {item.payment_type != null && (item.stock ?? 0) > 0 && batchesToWipe.length > 1 && (
-          <div className="flex-1 rounded-md border border-dashed border-gold bg-surface-alt px-2 py-1 text-[11px] text-gold">
-            {batchesToWipe.length} batches for this item — can&apos;t bulk-reset since it would also
-            delete batches that aren&apos;t spoiled yet. Delete the specific one in{" "}
-            <Link href="/shelf-life" className="font-bold underline">
-              Shelf Life
-            </Link>
-            .
+            <p className="font-bold">
+              This will delete {batchesToWipe.length} batch{batchesToWipe.length === 1 ? "" : "es"} —
+              including ones not expiring soon:
+            </p>
+            <ul className="mt-0.5 list-disc pl-4">
+              {batchesToWipe.map((b, i) => (
+                <li key={i}>
+                  {b.qty}× delivered {b.delivery_date ? fmtBatchDate(b.delivery_date) : "unknown date"} —
+                  expires {fmtBatchDate(b.expires_at)}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
         {item.payment_type == null && (
